@@ -52,7 +52,9 @@ import { deleteEditableNode, insertEdgeNode, nearestEditableEdge } from './nodeE
 import type { SelectedEdge } from './nodeEditing'
 import { cardFromScreen, cardToScreen } from './cardCoordinates'
 import { drawStitch } from '../core/drawing/stitches'
-import { cells, intersects, replaceMarks, uid } from '../core/drawing/drawing'
+import { intersects, replaceMarks, uid } from '../core/drawing/drawing'
+import { brushArea, eraseImpact, eraseMatcher, selectionArea } from '../core/drawing/erasing'
+import type { EraserSize, GridArea } from '../core/drawing/erasing'
 import type { DrawingTool, StitchMark } from '../core/drawing/types'
 import PatternSampleDialog from './PatternSampleDialog.vue'
 import { calculateDrawing } from '../core/drawing/calculation'
@@ -192,26 +194,39 @@ let interactionFrameId: number | null = null
 let pendingInteractionPointer: { pointer: Point; directionSnap: boolean } | null = null
 let suppressNextStageClick = false
 const snapGuide = ref<{ axis: SnapAxis; value: number } | null>(null)
-const stitchStroke = ref<{ tool: DrawingTool; stitchId: string; points: Point[]; marks: StitchMark[]; previewOrigin?: Point } | null>(null)
+const stitchStroke = ref<{ tool: DrawingTool; stitchId: string; points: Point[]; marks: StitchMark[]; areas: GridArea[]; size: EraserSize; previewOrigin?: Point } | null>(null)
+const eraseCursor = ref<Point | null>(null)
 const capturedSample = ref<import('../core/drawing/types').PatternSample | null>(null)
 function gridPoint(pointer: Point): Point {
   const p = worldFromScreen(pointer, true)
-  return { x: Math.floor(p.x / gauge.value.stitchWidthCm), y: Math.floor(p.y / gauge.value.rowHeightCm) }
+  return { x: Math.min(fabricGrid.value.columnCount - 1, Math.max(0, Math.floor(p.x / gauge.value.stitchWidthCm))), y: Math.min(fabricGrid.value.rowCount - 1, Math.max(0, Math.floor(p.y / gauge.value.rowHeightCm))) }
 }
 function addStitchPoint(pointer: Point): void {
   const point = gridPoint(pointer), stroke = stitchStroke.value
   if (!stroke) return
   const previous = stroke.points.at(-1) ?? point
+  if (stroke.tool === 'sample' || stroke.tool === 'erase-area') {
+    stroke.points = stroke.points.length ? [stroke.points[0], point] : [point]
+    eraseCursor.value = point
+    return
+  }
   const distance = Math.max(Math.abs(previous.x - point.x), Math.abs(previous.y - point.y))
   for (let i = 0; i <= distance; i++) {
     const p = { x: Math.round(previous.x + (point.x - previous.x) * (distance ? i / distance : 0)), y: Math.round(previous.y + (point.y - previous.y) * (distance ? i / distance : 0)) }
     if (p.x < 0 || p.y < 0 || p.x >= fabricGrid.value.columnCount || p.y >= fabricGrid.value.rowCount) continue
+    if (stroke.tool === 'erase') {
+      if (stroke.points.at(-1)?.x !== p.x || stroke.points.at(-1)?.y !== p.y) {
+        const area = brushArea(p, stroke.size, { width: fabricGrid.value.columnCount, height: fabricGrid.value.rowCount })
+        if (area) stroke.areas.push(area)
+      }
+    }
     stroke.points.push(p)
     if (stroke.tool === 'paint') {
       const def = store.drawingDefinitions.get(stroke.stitchId)!
       if (p.x + def.span <= fabricGrid.value.columnCount && !stroke.marks.some(m => intersects(m, { ...p, id: '', stitchId: def.id }, store.drawingDefinitions))) stroke.marks.push({ ...p, id: uid(), stitchId: def.id })
     }
   }
+  eraseCursor.value = point
   if (store.placementPreview && stroke.tool === 'place') {
     store.placementPreview.x = Math.max(0, point.x); store.placementPreview.y = Math.max(0, point.y)
   }
@@ -219,7 +234,8 @@ function addStitchPoint(pointer: Point): void {
 function finishStitchStroke(): void {
   const stroke = stitchStroke.value; if (!stroke) return
   if (stroke.tool === 'paint') store.paintDrawing(stroke.marks)
-  if (stroke.tool === 'erase') store.eraseDrawing(stroke.points)
+  if (stroke.tool === 'erase') store.eraseDrawingAreas(stroke.areas)
+  if (stroke.tool === 'erase-area' && stroke.points.length) store.setErasePreview(selectionArea(stroke.points[0], stroke.points.at(-1)!))
   if (stroke.tool === 'sample' && stroke.points.length) {
     const first = stroke.points[0], last = stroke.points.at(-1)!
     const x = Math.min(first.x, last.x), y = Math.min(first.y, last.y), width = Math.abs(first.x - last.x) + 1, height = Math.abs(first.y - last.y) + 1
@@ -236,12 +252,17 @@ const drawingShapeConfig = computed<KonvaShapeConfig>(() => {
   const stroke = stitchStroke.value
   let marks = store.drawingMarks
   if (stroke?.tool === 'paint') marks = replaceMarks(marks, stroke.marks, definitions)
-  if (stroke?.tool === 'erase') marks = marks.filter(m => !stroke.points.some(p => cells(m, definitions).includes(`${p.x},${p.y}`)))
+  if (stroke?.tool === 'erase') { const hit = eraseMatcher(stroke.areas); marks = marks.filter(m => !hit(m, definitions)) }
   marks = completeDrawingMarks(store.drawingBase, marks, definitions)
   const contour = store.contourPreview ? store.contourCandidate : null
   const placement = store.placementPreview ? { ...store.placementPreview } : null
   const sampleBounds = stroke?.tool === 'sample' && stroke.points.length
     ? { first: stroke.points[0], last: stroke.points.at(-1)! } : null
+  const eraseArea = stroke?.tool === 'erase-area' && stroke.points.length
+    ? selectionArea(stroke.points[0], stroke.points.at(-1)!) : store.erasePreview
+  const brushFootprint = store.activeTool === 'stitch' && store.drawingTool === 'erase' && eraseCursor.value
+    ? brushArea(eraseCursor.value, stroke?.size ?? store.eraserSize, { width: fabricGrid.value.columnCount, height: fabricGrid.value.rowCount }) : null
+  const impact = eraseImpact(store.drawingEraseSource, stroke?.tool === 'erase' ? stroke.areas : eraseArea ? [eraseArea] : brushFootprint ? [brushFootprint] : [], definitions)
   return {
     listening: false,
     sceneFunc(context) {
@@ -263,6 +284,13 @@ const drawingShapeConfig = computed<KonvaShapeConfig>(() => {
       if (sampleBounds) {
         const a = sampleBounds.first, b = sampleBounds.last
         ctx.strokeStyle = '#287d72'; ctx.lineWidth = 2; ctx.strokeRect(Math.min(a.x, b.x) * w, height - (Math.max(a.y, b.y) + 1) * h, (Math.abs(a.x - b.x) + 1) * w, (Math.abs(a.y - b.y) + 1) * h)
+      }
+      if (eraseArea || brushFootprint) {
+        ctx.fillStyle = 'rgba(178,70,49,.2)'
+        for (const m of impact.marks) ctx.fillRect(m.x * w, height - (m.y + 1) * h, (definitions.get(m.stitchId)?.span ?? 1) * w, h)
+        const area = eraseArea ?? brushFootprint!
+        ctx.strokeStyle = '#b24631'; ctx.lineWidth = 2; ctx.setLineDash(eraseArea ? [6, 3] : [])
+        ctx.strokeRect(area.x * w, height - (area.y + area.height) * h, area.width * w, area.height * h); ctx.setLineDash([])
       }
     },
   }
@@ -1245,6 +1273,10 @@ function onPointerDown(event: KonvaEventObject<PointerEvent>): void {
   }
   if (contentPointerId !== null) return
   if (event.evt.pointerType === 'mouse' && event.evt.button !== 0 && event.evt.button !== 1) return
+  if (viewMode.value === 'drawing' && activeTool.value === 'stitch') {
+    const world = worldFromScreen(pointer)
+    if (world.x < 0 || world.y < 0 || world.x >= fabricGrid.value.columnCount * gauge.value.stitchWidthCm || world.y >= fabricGrid.value.rowCount * gauge.value.rowHeightCm) { if (event.evt.pointerType === 'pen') activePenPointerId = null; return }
+  }
   host.value?.focus({ preventScroll: true })
   contentPointerId = event.evt.pointerId
   pointerStart = pointer
@@ -1257,7 +1289,8 @@ function onPointerDown(event: KonvaEventObject<PointerEvent>): void {
   const name = targetName(event)
   if (viewMode.value === 'drawing' && activeTool.value === 'stitch') {
     event.evt.preventDefault(); suppressNextStageClick = true
-    stitchStroke.value = { tool: store.drawingTool, stitchId: store.activeStitchId, points: [], marks: [], previewOrigin: store.placementPreview ? { x: store.placementPreview.x, y: store.placementPreview.y } : undefined }
+    if (store.drawingTool === 'erase-area') store.cancelErasePreview()
+    stitchStroke.value = { tool: store.drawingTool, stitchId: store.activeStitchId, points: [], marks: [], areas: [], size: { ...store.eraserSize }, previewOrigin: store.placementPreview ? { x: store.placementPreview.x, y: store.placementPreview.y } : undefined }
     addStitchPoint(pointer); return
   }
   const annotationReset = annotationControlTarget(name, 'outline-reset:')
@@ -1565,6 +1598,7 @@ function onPointerMove(event: KonvaEventObject<PointerEvent>): void {
   if (contentPointerId !== null && contentPointerId !== event.evt.pointerId) return
   if (pointerStart && Math.hypot(pointer.x - pointerStart.x, pointer.y - pointerStart.y) > 5) pointerMoved = true
   if (stitchStroke.value) { addStitchPoint(pointer); return }
+  if (event.evt.pointerType === 'mouse' && viewMode.value === 'drawing' && store.drawingTool === 'erase') eraseCursor.value = gridPoint(pointer)
   const name = targetName(event)
   const annotationTarget = annotationCardTarget(name)
   const annotationDrag = annotationControlTarget(name, 'outline-drag:')
@@ -1590,6 +1624,7 @@ function onPointerMove(event: KonvaEventObject<PointerEvent>): void {
 function cancelInteraction(): void {
   if (stitchStroke.value?.previewOrigin && store.placementPreview) Object.assign(store.placementPreview, stitchStroke.value.previewOrigin)
   stitchStroke.value = null
+  eraseCursor.value = null
   if (interactionFrameId !== null) cancelAnimationFrame(interactionFrameId)
   interactionFrameId = null
   pendingInteractionPointer = null
@@ -1647,7 +1682,7 @@ function onPointerEnd(event: KonvaEventObject<PointerEvent>): void {
   if (cancelled) { cancelInteraction(); return }
   const control = pendingControlName
   const tapped = !pointerMoved
-  if (stitchStroke.value) finishStitchStroke()
+  if (stitchStroke.value) { const pointer = pointerFromEvent(event); if (pointer) addStitchPoint(pointer); finishStitchStroke() }
   endInteraction()
   contentPointerId = null
   pointerStart = null
@@ -2016,6 +2051,7 @@ watch(activeTool, (tool) => {
   if (draftTool.value && tool !== draftTool.value) store.cancelDrawing()
   if (tool !== 'path') pathPointer.value = null
 })
+watch(() => store.drawingTool, () => cancelInteraction())
 watch(selectedShapeId, () => {
   selectedPointIndex.value = null
   selectedPathNodeIndex.value = null
@@ -2037,7 +2073,7 @@ defineExpose({ fitCanvas, exportCanvas })
 </script>
 
 <template>
-  <div ref="host" class="knitting-canvas" tabindex="0" :style="{ cursor: stageCursor }"
+  <div ref="host" class="knitting-canvas" tabindex="0" :style="{ cursor: stageCursor }" @pointerleave="eraseCursor = null"
     @lostpointercapture="onLostPointerCapture">
     <div :class="['canvas-stage', { 'canvas-stage--initializing': !canvasReady }]">
       <v-stage ref="stageRef" :config="{ width: stageSize.width, height: stageSize.height }"

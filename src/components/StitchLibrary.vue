@@ -14,7 +14,7 @@ const selected = computed(() => store.drawingDefinitions.get(hovered.value ?? st
 const definitions = computed(() => [...store.drawingDefinitions.values()].filter(d => d.name.includes(search.value) || (search.value === '扭针' && d.kind === 'twist') || (search.value === '麻花' && d.kind === 'cable')))
 const customOpen = ref(false), customSource = ref<StitchDefinition>()
 const sampleOpen = ref(false), sampleSource = ref<PatternSample>(), placementId = ref<string>()
-function choose(d: StitchDefinition) { store.activeStitchId = d.id; store.activeTool = 'stitch'; store.drawingTool = 'paint' }
+function choose(d: StitchDefinition) { store.cancelDrawingPreview(); store.activeStitchId = d.id; store.activeTool = 'stitch'; store.drawingTool = 'paint' }
 function edit(sample?: PatternSample, id?: string) { sampleSource.value = sample; placementId.value = id; sampleOpen.value = true }
 function preset(id: string) { if (!store.drawing.convention) { store.showNotice('请先在绘图工具区选择图符读法，再预览组合花样。'); return } edit(createPreset(id, store.drawing.convention)) }
 </script>
@@ -37,9 +37,9 @@ function preset(id: string) { if (!store.drawing.convention) { store.showNotice(
     <p>先画一小块，再复制到图解；可独立移动和修改。</p>
     <button @click="edit()">＋ 绘制小样</button>
     <details><summary>常用组合针法</summary><button v-for="p in PRESETS" :key="p.id" @click="preset(p.id)">{{ p.name }} · 预览</button></details>
-    <article v-for="sample in store.drawing.samples" :key="sample.id"><strong>{{ sample.name }}</strong><small>{{ sample.width }} 针格 × {{ sample.height }} 行</small><div class="drawing-buttons"><button @click="edit(sample)">编辑</button><button @click="store.startPlacement(sample)">复制到图解</button><button @click="store.deleteSample(sample.id)">删除小样</button></div></article>
+    <article v-for="sample in store.drawing.samples" :key="sample.id"><strong>{{ sample.name }}</strong><small>{{ sample.width }} 针格 × {{ sample.height }} 行{{ !sample.marks.length ? ' · 空白，填写后可复制' : '' }}</small><div class="drawing-buttons"><button @click="edit(sample)">编辑</button><button :disabled="!sample.marks.length" @click="store.startPlacement(sample)">复制到图解</button><button @click="store.deleteSample(sample.id)">删除小样</button></div></article>
     <h3 v-if="store.drawing.placements.length">图解里的花样副本</h3>
-    <article v-for="p in store.drawing.placements" :key="p.id"><strong>{{ p.name }}</strong><small>第 {{ p.x + 1 }} 针格 · 第 {{ p.y + 1 }} 行</small><div class="drawing-buttons"><button @click="store.startPlacement(p, p.id)">移动</button><button @click="edit(p, p.id)">修改针法</button><button @click="store.startPlacement(p)">再复制</button><button @click="store.removePlacement(p.id)">删除副本</button></div></article>
+    <article v-for="p in store.drawing.placements" :key="p.id"><strong>{{ p.name }}</strong><small>第 {{ p.x + 1 }} 针格 · 第 {{ p.y + 1 }} 行</small><div class="drawing-buttons"><button @click="store.startPlacement(p, p.id)">移动</button><button @click="edit(p, p.id)">修改针法</button><button :disabled="!p.marks.length" @click="store.startPlacement(p)">再复制</button><button @click="store.removePlacement(p.id)">删除副本</button></div></article>
     <CustomStitchDialog v-if="customOpen" :source="customSource" @close="customOpen = false" />
     <PatternSampleDialog v-if="sampleOpen" :source="sampleSource" :placement-id="placementId" @close="sampleOpen = false" />
   </section>

@@ -571,3 +571,45 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .drawing-preview-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px; border: 2px solid #5f8a72; margin-top: 8px; background: #eef4ed; }.drawing-preview-banner .drawing-fields { max-width: 250px; }
 .convention-label { max-width: 500px; }.drawing-table-scroll { overflow: auto; max-height: 260px; }.drawing-row-check table { border-collapse: collapse; min-width: 630px; width: 100%; font-size: 12px; }.drawing-row-check th, .drawing-row-check td { border: 1px solid #c5bcad; padding: 8px; text-align: left; }.drawing-issues { color: #974d3a; }.drawing-issues summary { min-height: 44px; padding: 10px 0; }
 @media (max-width: 900px) { .drawing-controls { padding: 8px; }.canvas-toolbar .segmented-control { flex-shrink: 0; }.drawing-modal { padding: 12px; }.drawing-modal header { top: -12px; }.stitch-library-grid { max-height: 280px; } }
+
+/* Drawing controls scroll inside the existing sidebar, leaving the full workspace height. */
+.drawing-controls { padding: 0; max-height: none; overflow: visible; border: 0; }
+.drawing-section { min-width: 0; padding: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.drawing-section h2 { margin: 0 0 10px; font-size: 16px; }
+.drawing-section h3 { font-size: 14px; }
+.drawing-tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.drawing-tool-grid button { padding: 8px 4px; font-size: 13px; }
+.current-stitch { width: 100%; display: flex; align-items: center; gap: 8px; margin-bottom: 10px; text-align: left; }
+.current-stitch span { min-width: 0; overflow-wrap: anywhere; }
+.current-stitch .stitch-symbol { flex: 0 0 32px; width: 32px; height: 32px; }
+.drawing-help summary, .drawing-section summary { min-height: 44px; padding: 10px 0; cursor: pointer; font-size: 13px; }
+.drawing-controls select { width: 100%; min-width: 0; }
+.drawing-pending { scroll-margin-top: 68px; background: #f3eee4; }
+.drawing-preview-banner { align-items: stretch; padding: 10px; margin: 0; }
+.drawing-preview-banner > span, .drawing-preview-banner > strong { width: 100%; }
+.drawing-preview-banner button { flex: 1 1 100px; }
+.drawing-fields { min-width: 0; gap: 8px; }
+.drawing-fields label { min-width: 0; flex: 1 1 90px; }
+.drawing-controls .calculation-message { padding: 8px; margin-bottom: 10px; }
+.eraser-settings { min-width: 0; padding: 10px; margin: 10px 0; border: 1px solid var(--line-strong); border-radius: 8px; }
+.eraser-settings legend { max-width: 100%; padding: 0 4px; font-size: 13px; }
+.eraser-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.eraser-presets button { min-width: 44px; padding: 8px 2px; font-size: 12px; }
+.eraser-settings small { display: block; font-size: 12px; line-height: 1.6; }
+.erase-range-controls { min-width: 0; color: var(--ink); }
+.erase-range-controls p { font-size: 12px; line-height: 1.6; }
+.drawing-controls .danger, .drawing-modal .danger { background: #f5e4df; border-color: #b24631; color: #873b2c; }
+.drawing-controls button:disabled { opacity: .5; cursor: default; }
+.sample-modal-backdrop { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.sample-modal-layout { min-width: 0; height: 100%; max-height: 100%; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.sample-modal-layout > header { position: static; flex: 0 0 auto; padding: 12px 16px; border-bottom: 1px solid var(--line); gap: 12px; }
+.sample-modal-layout > header h2 { min-width: 0; font-size: 18px; }
+.sample-modal-body { min-height: 0; min-width: 0; flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; padding: 12px 16px; }
+.sample-modal-footer { flex: 0 0 auto; padding: 10px 16px; border-top: 1px solid var(--line); background: #fffdf8; }
+.sample-modal-footer p { margin: 0 0 8px; font-size: 12px; }
+.sample-modal-body label { margin: 6px 0; }
+.sample-modal-body .stitch-library-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sample-modal-body .stitch-library-grid button { min-width: 44px; }
+@media (max-width: 760px) {
+  .sample-modal-layout > header, .sample-modal-body, .sample-modal-footer { padding-inline: 12px; }
+}

@@ -86,6 +86,7 @@ function openStitchLibrary(): void {
   sidebarExpanded.value = true
   nextTick(() => document.querySelector('.stitch-library')?.scrollIntoView({ block: 'start' }))
 }
+function revealDrawingPreview(): void { sidebarExpanded.value = true }
 
 function confirmDiscardDraft(): boolean {
   return !hasUnfinishedDraft.value || window.confirm('当前有尚未完成的路径草稿，新建后草稿不会保存。继续吗？')
@@ -153,20 +154,23 @@ onBeforeUnmount(() => {
       <aside id="editor-sidebar" class="left-panel" :aria-hidden="!sidebarExpanded"
         :inert="!sidebarExpanded">
         <button v-if="portraitLayout" class="sidebar-close" type="button" @click="toggleSidebar">关闭参数栏</button>
+        <DrawingControls v-if="viewMode === 'drawing'" @library="openStitchLibrary" @preview="revealDrawingPreview">
+          <template #library><StitchLibrary /></template>
+          <template #messages><div v-if="shapePlans.some(plan => plan.calculationMessage)" class="calculation-message" role="status"><p v-for="plan in shapePlans.filter(item => item.calculationMessage)" :key="plan.shapeId">{{ plan.shapeName || '未命名轮廓' }}：{{ plan.calculationMessage }}</p></div></template>
+          <template #export><button type="button" :disabled="exportingPdf" :aria-busy="exportingPdf" @click="downloadPdf">{{ exportingPdf ? '正在生成 PDF…' : '导出 PDF' }}</button></template>
+        </DrawingControls>
         <GaugePanel />
         <ShapePropertyPanel />
-        <StitchLibrary v-if="viewMode === 'drawing'" />
       </aside>
 
       <section class="workspace">
         <CanvasToolbar :sidebar-expanded="sidebarExpanded" @toggle-sidebar="toggleSidebar"
           @fit="canvasRef?.fitCanvas()" @export="canvasRef?.exportCanvas()" />
-        <DrawingControls v-if="viewMode === 'drawing'" @library="openStitchLibrary" />
-        <div class="plan-output-actions">
-          <button v-if="viewMode !== 'drawing'" class="row-plan-open" type="button" @click="rowPlanOpen = true">查看逐行操作表</button>
+        <div v-if="viewMode !== 'drawing'" class="plan-output-actions">
+          <button class="row-plan-open" type="button" @click="rowPlanOpen = true">查看逐行操作表</button>
           <button class="row-plan-open" type="button" :disabled="exportingPdf" :aria-busy="exportingPdf" @click="downloadPdf">{{ exportingPdf ? '正在生成 PDF…' : '导出 PDF' }}</button>
         </div>
-        <div v-if="shapePlans.some((plan) => plan.calculationMessage)" class="calculation-message" role="status">
+        <div v-if="viewMode !== 'drawing' && shapePlans.some((plan) => plan.calculationMessage)" class="calculation-message" role="status">
           <p v-for="plan in shapePlans.filter((item) => item.calculationMessage)" :key="plan.shapeId">{{ plan.shapeName || '未命名轮廓' }}：{{ plan.calculationMessage }}</p>
         </div>
         <KnittingCanvas v-if="gridAssessment.status !== 'blocked'" :key="projectOpenRevision" ref="canvasRef" />

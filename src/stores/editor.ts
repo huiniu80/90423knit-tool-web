@@ -55,6 +55,8 @@ import { effectiveMarks, filledRegion, intersects, isDrawingDocument, replaceMar
 import { stitchMap } from '../core/drawing/stitches'
 import { completeDrawingMarks, drawingBaseMarks } from '../core/drawing/chart'
 import { drawingContourDisplays as createContourDisplays } from '../core/drawing/contourDisplay'
+import { drawingEraseMarks, eraseImpact, eraseMatcher, validEraserSize, validGridArea } from '../core/drawing/erasing'
+import type { EraserSize, GridArea } from '../core/drawing/erasing'
 
 export type ProjectImportResult =
   | { status: 'imported'; projectId: string }
@@ -180,6 +182,10 @@ export const useEditorStore = defineStore('editor', () => {
   const shapes = ref<Shape[]>(initialShapes)
   const drawing = ref<DrawingDocument>(clonePlain(persistedDocument.drawing ?? emptyDrawing()))
   const drawingTool = ref<DrawingTool>('paint')
+  const eraserSize = ref<EraserSize>({ width: 1, height: 1 })
+  const erasePreview = ref<GridArea | null>(null)
+  const drawingEraseSource = computed(() => drawingEraseMarks(drawing.value))
+  const drawingEraseImpact = computed(() => eraseImpact(drawingEraseSource.value, erasePreview.value ? [erasePreview.value] : [], drawingDefinitions.value))
   const activeStitchId = ref('knit')
   const drawingDefinitions = computed(() => stitchMap(drawing.value.definitions))
   const drawingMarks = computed(() => effectiveMarks(drawing.value))
@@ -424,6 +430,22 @@ export const useEditorStore = defineStore('editor', () => {
     if (contourPreview.value) showNotice('图案或尺寸已改变，请重新点击生成轮廓。')
     clearDrawingContours()
   }, { deep: true, flush: 'sync' })
+  watch([drawing, gaugeInput, fabric, shapes], () => {
+    if (erasePreview.value) showNotice('设计或尺寸已改变，请重新框选擦除范围。')
+    erasePreview.value = null
+  }, { deep: true, flush: 'sync' })
+  watch([activeTool, drawingTool, viewMode], () => { erasePreview.value = null }, { flush: 'sync' })
+  function setEraserSize(size: EraserSize): void { if (validEraserSize(size)) eraserSize.value = { ...size } }
+  function setErasePreview(area: GridArea): void {
+    if (validGridArea(area, { width: fabricGrid.value.columnCount, height: fabricGrid.value.rowCount })) erasePreview.value = { ...area }
+  }
+  function cancelErasePreview(): void { erasePreview.value = null }
+  function confirmErasePreview(): void {
+    const area = erasePreview.value
+    if (!area || !drawingEraseImpact.value.operations) return
+    erasePreview.value = null
+    eraseDrawingAreas([area])
+  }
 
   function requestDrawingContours(): void {
     clearDrawingContours()
@@ -457,7 +479,12 @@ export const useEditorStore = defineStore('editor', () => {
     })
   }
   function eraseDrawing(points: Point[]): void {
-    const hit = (m: StitchMark) => points.some(p => p.y === m.y && p.x >= m.x && p.x < m.x + drawingDefinitions.value.get(m.stitchId)!.span)
+    eraseDrawingAreas(points.map(p => ({ ...p, width: 1, height: 1 })))
+  }
+  function eraseDrawingAreas(areas: GridArea[]): void {
+    const matcher = eraseMatcher(areas)
+    const hit = (m: StitchMark) => matcher(m, drawingDefinitions.value)
+    if (!drawingEraseSource.value.some(hit)) return
     changeDrawing(next => {
       next.marks = next.marks.filter(m => !hit(m))
       next.automaticMarks = (next.automaticMarks ?? []).filter(m => !hit(m))
@@ -469,6 +496,8 @@ export const useEditorStore = defineStore('editor', () => {
   }
   function deleteSample(id: string): void { changeDrawing(next => { next.samples = next.samples.filter(s => s.id !== id) }) }
   function startPlacement(sample: PatternSample, movingId: string | null = null): void {
+    if (!sample.marks.length && !movingId) { showNotice('空白小样没有可放置的针法，请先填写。'); return }
+    cancelErasePreview()
     movingPlacementId.value = movingId
     const old = drawing.value.placements.find(p => p.id === movingId)
     placementPreview.value = { ...clonePlain(sample), id: movingId ?? uid(), x: old?.x ?? 0, y: old?.y ?? 0 }
@@ -481,7 +510,7 @@ export const useEditorStore = defineStore('editor', () => {
     changeDrawing(next => { next.placements = [...next.placements.filter(p => p.id !== movingPlacementId.value), clonePlain(preview)] })
     cancelDrawingPreview()
   }
-  function cancelDrawingPreview(): void { placementPreview.value = null; movingPlacementId.value = null; clearDrawingContours(); drawingTool.value = 'paint' }
+  function cancelDrawingPreview(): void { placementPreview.value = null; movingPlacementId.value = null; clearDrawingContours(); cancelErasePreview(); drawingTool.value = 'paint' }
   function removePlacement(id: string): void { changeDrawing(next => { next.placements = next.placements.filter(p => p.id !== id) }) }
   function saveCustomStitch(definition: StitchDefinition): void {
     changeDrawing(next => { next.definitions.push(clonePlain(definition)) })
@@ -918,6 +947,8 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   function resetProjectSession(): void {
+    eraserSize.value = { width: 1, height: 1 }
+    cancelErasePreview()
     undoStack.value = []
     redoStack.value = []
     mutationStart = null
@@ -1239,6 +1270,7 @@ export const useEditorStore = defineStore('editor', () => {
 
   return {
     drawing, drawingTool, activeStitchId, drawingDefinitions, drawingMarks, drawingBase, drawingDisplayMarks,
+    eraserSize, erasePreview, drawingEraseSource, drawingEraseImpact, setEraserSize, setErasePreview, cancelErasePreview, confirmErasePreview, eraseDrawingAreas,
     drawingContourDisplays, drawingPreviewDisplays, showDrawingEdges,
     placementPreview, movingPlacementId, contourPreview, contourCandidate,
     paintDrawing, eraseDrawing, saveSample, deleteSample, startPlacement, confirmPlacement,
